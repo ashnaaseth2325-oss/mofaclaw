@@ -390,15 +390,18 @@ impl AgentLoop {
         // Create task origin for routing results
         let origin = TaskOrigin::from_channel(origin_channel, origin_chat_id);
 
+        // Subscribe before spawning so the receiver exists before any result can be broadcast.
+        // A broadcast::Receiver only sees messages sent after its creation; subscribing after
+        // spawn_subagent opens a window where a fast provider emits the result before the
+        // receiver is registered, causing silent result loss.
+        let mut result_rx = self.task_orchestrator.subscribe_results();
+
         // Spawn using mofa's TaskOrchestrator
         let task_id = self
             .task_orchestrator
             .spawn(prompt, origin)
             .await
             .map_err(|e| crate::error::AgentError::ProviderError(e.to_string()))?;
-
-        // Subscribe to results and forward to message bus
-        let mut result_rx = self.task_orchestrator.subscribe_results();
         let bus = self.bus.clone();
         let task_id_clone = task_id.clone();
         let label_clone = display_label.clone();
